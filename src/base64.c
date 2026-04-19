@@ -90,24 +90,29 @@ int32_t decode(size_t input_size)
 		input_buffer += 16, curr_output += 12
 	)
 	{
-		__u8x16 digits_vector = lookup_base64_8x16(wasm_v128_load(input_buffer));
-		uint8_t* digits = (uint8_t*) &digits_vector;
-	
-		curr_output[ 0] = (digits[ 0] << 2) | (digits[1]  >> 4);
-		curr_output[ 1] = (digits[ 1] << 4) | (digits[2]  >> 2);
-		curr_output[ 2] = (digits[ 2] << 6) |  digits[3];
+		__u8x16 digits = lookup_base64_8x16(wasm_v128_load(input_buffer));
+
+		v128_t ca = wasm_v128_and(digits, wasm_u32x4_splat(0x003F003F));
+		v128_t db = wasm_v128_and(digits, wasm_u32x4_splat(0x3F003F00));
 		
-		curr_output[ 3] = (digits[ 4] << 2) | (digits[5]  >> 4);
-		curr_output[ 4] = (digits[ 5] << 4) | (digits[6]  >> 2);
-		curr_output[ 5] = (digits[ 6] << 6) |  digits[7];
+		v128_t t0 = wasm_v128_or(
+			wasm_i32x4_shr(db, 8),
+			wasm_i32x4_shl(ca, 6)
+		);
 		
-		curr_output[ 6] = (digits[ 8] << 2) | (digits[9]  >> 4);
-		curr_output[ 7] = (digits[ 9] << 4) | (digits[10] >> 2);
-		curr_output[ 8] = (digits[10] << 6) |  digits[11];
+		v128_t t1 = wasm_v128_or(
+			wasm_i32x4_shr(t0, 16),
+			wasm_i32x4_shl(t0, 12)
+		);
 		
-		curr_output[ 9] = (digits[12] << 2) | (digits[13] >> 4);
-		curr_output[10] = (digits[13] << 4) | (digits[14] >> 2);
-		curr_output[11] = (digits[14] << 6) |  digits[15];
+		v128_t result = wasm_v128_and(t1, wasm_u32x4_splat(0x00FFFFFF));
+		
+		result = wasm_i8x16_swizzle(result, wasm_u8x16_const(2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15));
+		
+		*((uint32_t*) (curr_output    )) = ((uint32_t*) &result)[0];
+		*((uint32_t*) (curr_output + 3)) = ((uint32_t*) &result)[1];
+		*((uint32_t*) (curr_output + 6)) = ((uint32_t*) &result)[2];
+		*((uint32_t*) (curr_output + 9)) = ((uint32_t*) &result)[3];
 	}
 	
 	wasm_minimal_protocol_send_result_to_host(output_buffer, output_size);
